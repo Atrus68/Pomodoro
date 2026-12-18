@@ -1,0 +1,6 @@
+{
+  "appId": "com.usuario.pomodoro",
+  "appName": "Pomodoro",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
