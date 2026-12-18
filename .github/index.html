@@ -1,0 +1,543 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Pomodoro</title>
+<meta name="claude:search" content="Temporizador Pomodoro para el móvil con tres cuentas regresivas: trabajo, descanso corto y descanso largo. Se toca para empezar, pausar, reiniciar o saltar. En Ajustes se escriben los minutos de cada fase, cuántos pomodoros hay antes del descanso largo y el volumen de la alarma, que suena hasta que se para. Anillo de progreso con un color por fase, tema claro y oscuro.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@300;500;600&display=swap">
+<style>
+  /* Layout: una sola pantalla vertical. Fases arriba, anillo grande al centro, controles al alcance del pulgar, ajustes plegados abajo. */
+  :root {
+    --bg: #14121a;
+    --surface: #1e1b27;
+    --fg: #f3f0f7;
+    --muted: #a49eb3;
+    --track: #2b2736;
+    --on-accent: #14121a;
+    --work: #ff6b57;
+    --short: #3fd6b0;
+    --long: #8b97ff;
+    --font-display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: #f6f4fa;
+      --surface: #ffffff;
+      --fg: #1c1827;
+      --muted: #655f72;
+      --track: #e4e0ec;
+      --on-accent: #ffffff;
+      --work: #e1412a;
+      --short: #0c8f72;
+      --long: #4655d6;
+      color-scheme: light;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f6f4fa;
+    --surface: #ffffff;
+    --fg: #1c1827;
+    --muted: #655f72;
+    --track: #e4e0ec;
+    --on-accent: #ffffff;
+    --work: #e1412a;
+    --short: #0c8f72;
+    --long: #4655d6;
+    color-scheme: light;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 16px;
+    padding-inline: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+  .app {
+    --accent: var(--work);
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding-block: 20px 24px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    max-width: 480px;
+    margin-inline: auto;
+    background:
+      radial-gradient(120% 55% at 50% 38%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
+    transition: background .5s;
+  }
+  .app[data-mode="short"] { --accent: var(--short); }
+  .app[data-mode="long"] { --accent: var(--long); }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font: 600 1.05rem/1 var(--font-display); letter-spacing: .02em; }
+  .dots { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .dots span { width: 10px; height: 10px; border-radius: 50%; background: var(--track); transition: background .3s, transform .3s; }
+  .dots span.on { background: var(--accent); transform: scale(1.15); }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px;
+    border-radius: 16px;
+    background: var(--surface);
+  }
+  .tabs button {
+    min-width: 0;
+    min-height: 48px;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--muted);
+    font-size: .8rem;
+    font-weight: 500;
+    line-height: 1.15;
+    text-wrap: balance;
+    transition: background .25s, color .25s;
+  }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+  .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 0; }
+  .ring { position: relative; width: min(78vw, 320px); aspect-ratio: 1; max-width: 100%; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
+  .ring .track { fill: none; stroke: var(--track); stroke-width: 10; }
+  .ring .bar { fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round; transition: stroke-dashoffset .35s linear, stroke .4s; }
+  .readout { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+  .time { font: 300 clamp(3.4rem, 19vw, 5rem)/1 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .phase { font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  .status { margin: 0; min-height: 2.6em; max-width: 30ch; text-align: center; color: var(--muted); font-size: .92rem; line-height: 1.35; text-wrap: balance; }
+  .app.ringing .status { color: var(--fg); font-weight: 500; }
+  @media (prefers-reduced-motion: no-preference) {
+    .app.ringing .ring { animation: pulse 1s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+  }
+
+  .controls { display: grid; grid-template-columns: 1fr 2fr 1fr; align-items: center; gap: 12px; }
+  .controls button { min-height: 56px; border: 0; border-radius: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .ghost { background: var(--surface); color: var(--fg); font-size: .85rem; font-weight: 500; flex-direction: column; }
+  .ghost svg { width: 20px; height: 20px; }
+  .primary { background: var(--accent); color: var(--on-accent); font: 600 1.15rem/1 var(--font-display); min-height: 64px !important; border-radius: 22px !important; box-shadow: 0 10px 30px -10px var(--accent); }
+  .primary svg { width: 22px; height: 22px; flex: none; }
+  .controls button:active { transform: scale(.97); }
+
+  details { background: var(--surface); border-radius: 16px; }
+  summary { list-style: none; cursor: pointer; padding: 14px 16px; min-height: 48px; display: flex; justify-content: space-between; align-items: center; font-weight: 500; font-size: .92rem; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; font: 500 1.3rem/1 var(--font-display); color: var(--muted); }
+  details[open] summary::after { content: "–"; }
+  .settings { display: grid; gap: 4px; padding: 0 16px 16px; }
+  .settings h2 { margin: 14px 0 2px; font: 600 .72rem/1.2 var(--font-body); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .settings h2:first-child { margin-top: 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+  .row label { color: var(--fg); font-size: .92rem; min-width: 0; line-height: 1.25; }
+  .stepper { display: flex; align-items: center; gap: 4px; flex: none; }
+  .stepper button { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--track); font: 500 1.3rem/1 var(--font-display); }
+  .stepper input {
+    width: 60px; height: 44px; padding: 0; text-align: center;
+    background: var(--bg); border: 1.5px solid var(--track); border-radius: 12px;
+    font: 500 1.05rem/1 var(--font-display); font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield; appearance: textfield;
+  }
+  .stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .stepper input:focus { border-color: var(--accent); }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .seg button { min-height: 44px; border: 0; border-radius: 12px; background: var(--track); font-size: .9rem; font-weight: 500; transition: background .2s, color .2s; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .hint { margin: 6px 0 0; font-size: .8rem; line-height: 1.4; color: var(--muted); }
+
+  .version { text-align: center; font-size: .78rem; color: var(--muted); white-space: pre; letter-spacing: .02em; }
+
+  @media (max-height: 640px) { .app { gap: 12px; } .ring { width: min(60vw, 260px); } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<main class="app" id="app" data-mode="work">
+  <header>
+    <h1>Pomodoro</h1>
+    <div class="dots" id="dots" role="img" aria-label="Pomodoros del ciclo"></div>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Fase">
+    <button role="tab" id="tab-work" data-mode="work" aria-selected="true">Trabajo</button>
+    <button role="tab" id="tab-short" data-mode="short" aria-selected="false">Descanso corto</button>
+    <button role="tab" id="tab-long" data-mode="long" aria-selected="false">Descanso largo</button>
+  </div>
+
+  <section class="stage">
+    <div class="ring">
+      <svg viewBox="0 0 280 280" aria-hidden="true">
+        <circle class="track" cx="140" cy="140" r="124"></circle>
+        <circle class="bar" id="bar" cx="140" cy="140" r="124"></circle>
+      </svg>
+      <div class="readout">
+        <div class="time" id="time" role="timer" aria-live="off">25:00</div>
+        <div class="phase" id="phase">Trabajo</div>
+      </div>
+    </div>
+    <p class="status" id="status" aria-live="polite">Un bloque de enfoque. Toca para empezar.</p>
+  </section>
+
+  <div class="controls">
+    <button class="ghost" id="reset" aria-label="Reiniciar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      Reiniciar
+    </button>
+    <button class="primary" id="toggle"></button>
+    <button class="ghost" id="skip" aria-label="Saltar a la siguiente fase">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5l10 7-10 7V5z"/><rect x="17" y="5" width="2.5" height="14" rx="1"/></svg>
+      Saltar
+    </button>
+  </div>
+
+  <details id="settings">
+    <summary>Ajustes</summary>
+    <div class="settings">
+      <h2>Duración en minutos</h2>
+      <div class="row"><label for="i-work">Trabajo</label><div class="stepper"><button type="button" data-k="work" data-d="-1" aria-label="Restar un minuto de trabajo">−</button><input id="i-work" data-k="work" type="number" inputmode="numeric" min="1" max="90" step="1"><button type="button" data-k="work" data-d="1" aria-label="Sumar un minuto de trabajo">+</button></div></div>
+      <div class="row"><label for="i-short">Descanso corto</label><div class="stepper"><button type="button" data-k="short" data-d="-1" aria-label="Restar un minuto de descanso corto">−</button><input id="i-short" data-k="short" type="number" inputmode="numeric" min="1" max="30" step="1"><button type="button" data-k="short" data-d="1" aria-label="Sumar un minuto de descanso corto">+</button></div></div>
+      <div class="row"><label for="i-long">Descanso largo</label><div class="stepper"><button type="button" data-k="long" data-d="-1" aria-label="Restar un minuto de descanso largo">−</button><input id="i-long" data-k="long" type="number" inputmode="numeric" min="1" max="60" step="1"><button type="button" data-k="long" data-d="1" aria-label="Sumar un minuto de descanso largo">+</button></div></div>
+
+      <h2>Ciclo</h2>
+      <div class="row"><label for="i-cycles">Pomodoros antes del descanso largo</label><div class="stepper"><button type="button" data-k="cycles" data-d="-1" aria-label="Un pomodoro menos por ciclo">−</button><input id="i-cycles" data-k="cycles" type="number" inputmode="numeric" min="2" max="10" step="1"><button type="button" data-k="cycles" data-d="1" aria-label="Un pomodoro más por ciclo">+</button></div></div>
+
+      <h2>Alarma</h2>
+      <div class="seg" role="group" aria-label="Volumen de la alarma">
+        <button type="button" data-alarm="low" aria-pressed="false">Bajo</button>
+        <button type="button" data-alarm="mid" aria-pressed="true">Medio</button>
+        <button type="button" data-alarm="high" aria-pressed="false">Alto</button>
+      </div>
+      <p class="hint">Al elegir un volumen suena una prueba. Cuando termina una fase, la alarma suena hasta que la pares.</p>
+    </div>
+  </details>
+
+  <footer class="version">Versión 1.0   ·   18/12/26</footer>
+</main>
+
+<script>
+(function () {
+  var LIMITS = { work: [1, 90], short: [1, 30], long: [1, 60], cycles: [2, 10] };
+  var NAMES = { work: 'Trabajo', short: 'Descanso corto', long: 'Descanso largo' };
+  var LEVELS = { low: 0.08, mid: 0.28, high: 0.8 };
+  var IDLE_MSG = {
+    work: 'Un bloque de enfoque. Toca para empezar.',
+    short: 'Respira y estira las piernas.',
+    long: 'Te lo has ganado. Desconecta un buen rato.'
+  };
+  var RUN_MSG = { work: 'Concéntrate en una sola cosa.', short: 'Descanso corto en marcha.', long: 'Descanso largo en marcha.' };
+  var C = 2 * Math.PI * 124;
+
+  function clampInt(v, k) {
+    var n = Math.round(Number(v));
+    if (!isFinite(n)) return null;
+    return Math.min(LIMITS[k][1], Math.max(LIMITS[k][0], n));
+  }
+
+  var cfg = { work: 25, short: 5, long: 15, cycles: 4, alarm: 'mid' };
+  try {
+    [JSON.parse(localStorage.getItem('pomodoro-minutes') || 'null'), JSON.parse(localStorage.getItem('pomodoro-settings') || 'null')].forEach(function (s) {
+      if (!s) return;
+      ['work', 'short', 'long', 'cycles'].forEach(function (k) {
+        if (s[k] === undefined || s[k] === null) return;
+        var n = clampInt(s[k], k);
+        if (n !== null) cfg[k] = n;
+      });
+      if (s.alarm && LEVELS[s.alarm] !== undefined) cfg.alarm = s.alarm;
+    });
+  } catch (e) {}
+  function save() { try { localStorage.setItem('pomodoro-settings', JSON.stringify(cfg)); } catch (e) {} }
+
+  var mode = 'work', total = cfg.work * 60, remaining = total;
+  var running = false, endAt = 0, timer = null, completed = 0;
+  var msg = null, pendingMsg = null, ringing = false, alarmTimer = null;
+  var audio = null, lock = null, alarmNodes = [];
+
+  /* --- Capacitor Local Notifications (pantalla bloqueada en Android) --- */
+  var LN = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) || null;
+  function initNativeNotifications() {
+    if (!LN) return;
+    try {
+      LN.requestPermissions().catch(function () {});
+      LN.createChannel({
+        id: 'pomodoro-alarm',
+        name: 'Alarma Pomodoro',
+        description: 'Avisos al terminar una fase',
+        importance: 5,
+        visibility: 1,
+        sound: 'alarma_potente.wav',
+        vibration: true
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function scheduleNativeAlarm(atMs, bodyText) {
+    if (!LN) return;
+    try {
+      LN.cancel({ notifications: [{ id: 1 }] }).catch(function () {}).then(function () {
+        LN.schedule({
+          notifications: [{
+            id: 1,
+            title: 'Pomodoro',
+            body: bodyText,
+            schedule: { at: new Date(atMs), allowWhileIdle: true },
+            channelId: 'pomodoro-alarm',
+            sound: 'alarma_potente.wav'
+          }]
+        }).catch(function () {});
+      });
+    } catch (e) {}
+  }
+  function cancelNativeAlarm() {
+    if (!LN) return;
+    try {
+      LN.cancel({ notifications: [{ id: 1 }] }).catch(function () {});
+    } catch (e) {}
+  }
+  initNativeNotifications();
+
+  var $ = function (id) { return document.getElementById(id); };
+  var app = $('app'), bar = $('bar'), timeEl = $('time'), dotsEl = $('dots');
+  bar.style.strokeDasharray = C;
+
+  function fmt(s) {
+    var m = Math.floor(s / 60), r = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  var PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>Empezar';
+  var PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4.2" height="15" rx="1.2"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2"/></svg>Pausar';
+  var RESUME = PLAY.replace('Empezar', 'Seguir');
+  var STOP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Parar alarma';
+
+  function render() {
+    app.setAttribute('data-mode', mode);
+    app.classList.toggle('ringing', ringing);
+    timeEl.textContent = fmt(remaining);
+    bar.style.strokeDashoffset = C * (1 - remaining / total);
+    $('phase').textContent = NAMES[mode];
+    ['work', 'short', 'long'].forEach(function (m) {
+      $('tab-' + m).setAttribute('aria-selected', m === mode ? 'true' : 'false');
+    });
+    ['work', 'short', 'long', 'cycles'].forEach(function (k) {
+      var inp = $('i-' + k);
+      if (document.activeElement !== inp) inp.value = cfg[k];
+    });
+    document.querySelectorAll('.seg button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-alarm') === cfg.alarm ? 'true' : 'false');
+    });
+    if (dotsEl.children.length !== cfg.cycles) {
+      dotsEl.innerHTML = '';
+      for (var i = 0; i < cfg.cycles; i++) dotsEl.appendChild(document.createElement('span'));
+    }
+    var inCycle = completed % cfg.cycles;
+    var filled = (inCycle === 0 && completed > 0 && mode === 'long') ? cfg.cycles : inCycle;
+    for (var j = 0; j < dotsEl.children.length; j++) dotsEl.children[j].className = j < filled ? 'on' : '';
+    dotsEl.setAttribute('aria-label', filled + ' de ' + cfg.cycles + ' pomodoros del ciclo');
+    var started = remaining !== total;
+    $('toggle').innerHTML = ringing ? STOP : (running ? PAUSE : (started ? RESUME : PLAY));
+    $('status').textContent = msg || (running ? RUN_MSG[mode] : (started ? 'En pausa.' : IDLE_MSG[mode]));
+  }
+
+  function ensureAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC && !audio) audio = new AC();
+      if (audio && audio.state === 'suspended') audio.resume();
+    } catch (e) {}
+  }
+
+  function chime() {
+    try {
+      if (!audio) return;
+      var peak = LEVELS[cfg.alarm] || LEVELS.mid;
+      var scale = peak / 0.28;
+      var t0 = audio.currentTime + 0.02;
+
+      function tone(freq, start, duration, wave, volume) {
+        var osc = audio.createOscillator();
+        var gain = audio.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(Math.max(1, freq), start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(volume, start + 0.018);
+        gain.gain.setValueAtTime(volume, start + Math.max(0.025, duration - 0.05));
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        osc.connect(gain);
+        gain.connect(audio.destination);
+        osc.start(start);
+        osc.stop(start + duration + 0.02);
+        alarmNodes.push(osc);
+      }
+
+      function noise(start, duration, volume, filterFreq) {
+        var length = Math.ceil(audio.sampleRate * duration);
+        var buffer = audio.createBuffer(1, length, audio.sampleRate);
+        var data = buffer.getChannelData(0);
+        for (var i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+        var src = audio.createBufferSource();
+        var filter = audio.createBiquadFilter();
+        var gain = audio.createGain();
+        src.buffer = buffer;
+        filter.type = 'bandpass';
+        filter.frequency.value = filterFreq;
+        filter.Q.value = 0.7;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(volume, start + 0.03);
+        gain.gain.setValueAtTime(0.0001, start + duration);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(audio.destination);
+        src.start(start);
+        src.stop(start + duration + 0.01);
+        alarmNodes.push(src);
+      }
+
+      for (var i = 0; i < 8; i++) {
+        tone(i % 2 ? 740 : 980, t0 + i * 0.22, 0.18, 'square', 0.12 * scale);
+      }
+      noise(t0 + 1.8, 0.28, 0.035 * scale, 2200);
+    } catch (e) {}
+  }
+
+  function buzz() { try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {} }
+
+  function startAlarm() {
+    ringing = true;
+    ensureAudio();
+    chime(); buzz();
+    alarmTimer = setInterval(function () { chime(); buzz(); }, 2200);
+  }
+
+  function stopAlarm() {
+    cancelNativeAlarm();
+    if (!ringing) return;
+    ringing = false;
+    if (alarmTimer) { clearInterval(alarmTimer); alarmTimer = null; }
+    alarmNodes.forEach(function (n) {
+      try { n.stop(); } catch (e) {}
+      try { n.disconnect(); } catch (e) {}
+    });
+    alarmNodes = [];
+    try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+    if (pendingMsg) { msg = pendingMsg; pendingMsg = null; }
+  }
+
+  function setMode(m) {
+    stop();
+    cancelNativeAlarm();
+    mode = m; total = cfg[m] * 60; remaining = total; msg = null;
+    render();
+  }
+
+  function tick() {
+    var left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+    if (left !== remaining) { remaining = left; render(); }
+    if (left <= 0) finish();
+  }
+
+  function start() {
+    if (running) return;
+    ensureAudio();
+    try {
+      if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; }).catch(function () {});
+    } catch (e) {}
+    msg = null;
+    running = true;
+    endAt = Date.now() + remaining * 1000;
+    scheduleNativeAlarm(endAt, mode === 'work' ? 'Pomodoro completado.' : 'Descanso terminado.');
+    timer = setInterval(tick, 250);
+    render();
+  }
+
+  function stop() {
+    running = false;
+    if (timer) { clearInterval(timer); timer = null; }
+    try { if (lock) { lock.release(); lock = null; } } catch (e) {}
+  }
+
+  function pause() {
+    stop();
+    cancelNativeAlarm();
+    render();
+  }
+
+  function finish() {
+    var was = mode;
+    stop();
+    if (was === 'work') completed++;
+    var next = was === 'work' ? (completed % cfg.cycles === 0 ? 'long' : 'short') : 'work';
+    mode = next; total = cfg[next] * 60; remaining = total;
+    if (was === 'work') {
+      msg = 'Pomodoro completado. Para la alarma para continuar.';
+      pendingMsg = 'Toca para empezar el ' + NAMES[next].toLowerCase() + '.';
+    } else {
+      msg = 'Descanso terminado. Para la alarma para continuar.';
+      pendingMsg = 'Toca para volver al trabajo.';
+    }
+    startAlarm();
+    render();
+  }
+
+  function setSetting(k, raw) {
+    var n = clampInt(raw, k);
+    if (n === null) n = cfg[k];
+    cfg[k] = n;
+    $('i-' + k).value = n;
+    save();
+    if (k === mode && !running && !ringing && remaining === total) { total = n * 60; remaining = total; }
+    render();
+  }
+
+  $('toggle').addEventListener('click', function () {
+    if (ringing) { stopAlarm(); render(); return; }
+    running ? pause() : start();
+  });
+  $('reset').addEventListener('click', function () { stopAlarm(); stop(); cancelNativeAlarm(); remaining = total; msg = null; render(); });
+  $('skip').addEventListener('click', function () {
+    stopAlarm();
+    var next = mode === 'work' ? (((completed + 1) % cfg.cycles === 0) ? 'long' : 'short') : 'work';
+    if (mode === 'work') completed++;
+    setMode(next);
+  });
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { stopAlarm(); setMode(b.getAttribute('data-mode')); });
+  });
+  document.querySelectorAll('.stepper button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.getAttribute('data-k');
+      setSetting(k, cfg[k] + Number(b.getAttribute('data-d')));
+    });
+  });
+  document.querySelectorAll('.stepper input').forEach(function (inp) {
+    inp.addEventListener('focus', function () { try { inp.select(); } catch (e) {} });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); });
+    inp.addEventListener('change', function () { setSetting(inp.getAttribute('data-k'), inp.value); });
+  });
+  document.querySelectorAll('.seg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      cfg.alarm = b.getAttribute('data-alarm');
+      save();
+      ensureAudio();
+      chime();
+      render();
+    });
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (running) tick();
+    if (ringing && audio && audio.state === 'suspended') { try { audio.resume(); } catch (e) {} }
+  });
+
+  render();
+})();
+</script>
+
+</body></html>
