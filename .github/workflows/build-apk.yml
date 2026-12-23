@@ -30,10 +30,10 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Copy alarma_potente.wav to res/raw
+      - name: Copy alarm WAV
         run: |
           mkdir -p android/app/src/main/res/raw
-          cp alarma_potente.wav android/app/src/main/res/raw/alarma_potente.wav
+          cp www/alarma_potente.wav android/app/src/main/res/raw/alarma_potente.wav
 
       - name: Add alarm & notification permissions
         run: |
@@ -43,11 +43,11 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build fresh APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew clean assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
