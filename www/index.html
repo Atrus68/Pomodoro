@@ -156,6 +156,11 @@
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .hint { margin: 6px 0 0; font-size: .8rem; line-height: 1.4; color: var(--muted); }
 
+  .dimbtn { min-height: 44px; padding: 0 20px; border: 1.5px solid var(--track); border-radius: 14px; background: transparent; font-size: .88rem; font-weight: 500; }
+  .black { position: fixed; inset: 0; z-index: 100; background: #000; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; }
+  .black span { color: #777; font-size: .9rem; }
+  .seg.five { grid-template-columns: repeat(5, 1fr); }
+  .seg.two { grid-template-columns: 1fr 1fr; }
   .version { text-align: center; font-size: .78rem; color: var(--muted); white-space: pre; letter-spacing: .02em; }
 
   @media (max-height: 640px) { .app { gap: 12px; } .ring { width: min(60vw, 260px); } }
@@ -186,6 +191,7 @@
       </div>
     </div>
     <p class="status" id="status" aria-live="polite">Un bloque de enfoque. Toca para empezar.</p>
+    <button type="button" class="dimbtn" id="dim" hidden>Pantalla negra</button>
   </section>
 
   <div class="controls">
@@ -218,11 +224,27 @@
         <button type="button" data-alarm="high" aria-pressed="false">Alto</button>
       </div>
       <p class="hint">Al elegir un volumen suena una prueba. Cuando termina una fase, la alarma suena hasta que la pares.</p>
+
+      <h2>Pantalla negra automática</h2>
+      <div class="seg five" role="group" aria-label="Tiempo sin tocar antes de la pantalla negra">
+        <button type="button" data-dim="0">Nunca</button>
+        <button type="button" data-dim="5">5 s</button>
+        <button type="button" data-dim="15">15 s</button>
+        <button type="button" data-dim="30">30 s</button>
+        <button type="button" data-dim="60">1 min</button>
+      </div>
+      <h2>Con la pantalla negra</h2>
+      <div class="seg two" role="group" aria-label="Qué hacer con la pantalla negra">
+        <button type="button" data-after="android">Dejar que Android la apague</button>
+        <button type="button" data-after="keep">Mantener encendida</button>
+      </div>
+      <p class="hint">Apagada gasta menos, pero el aviso es solo la notificación de Android (no se repite). Encendida en negro, la alarma suena hasta que la pares.</p>
     </div>
   </details>
 
-  <footer class="version">Versión 1.0   ·   18/12/26</footer>
+  <footer class="version">Versión 1.5   ·   23/12/26</footer>
 </main>
+<div class="black" id="black" role="button" tabindex="0" aria-label="Pantalla negra. Toca dos veces para volver" hidden><span id="black-hint">Toca dos veces para volver</span></div>
 
 <script>
 (function () {
@@ -243,7 +265,7 @@
     return Math.min(LIMITS[k][1], Math.max(LIMITS[k][0], n));
   }
 
-  var cfg = { work: 25, short: 5, long: 15, cycles: 4, alarm: 'mid' };
+  var cfg = { work: 25, short: 5, long: 15, cycles: 4, alarm: 'mid', dim: 5, after: window.Capacitor ? 'android' : 'keep' };
   try {
     [JSON.parse(localStorage.getItem('pomodoro-minutes') || 'null'), JSON.parse(localStorage.getItem('pomodoro-settings') || 'null')].forEach(function (s) {
       if (!s) return;
@@ -253,9 +275,11 @@
         if (n !== null) cfg[k] = n;
       });
       if (s.alarm && LEVELS[s.alarm] !== undefined) cfg.alarm = s.alarm;
+      if ([0, 5, 15, 30, 60].indexOf(s.dimSec) !== -1) cfg.dim = s.dimSec;
+      if (s.after === 'android' || s.after === 'keep') cfg.after = s.after;
     });
   } catch (e) {}
-  function save() { try { localStorage.setItem('pomodoro-settings', JSON.stringify(cfg)); } catch (e) {} }
+  function save() { try { localStorage.setItem('pomodoro-settings', JSON.stringify(Object.assign({}, cfg, { dimSec: cfg.dim }))); } catch (e) {} }
 
   var mode = 'work', total = cfg.work * 60, remaining = total;
   var running = false, endAt = 0, timer = null, completed = 0;
@@ -318,6 +342,55 @@
   var RESUME = PLAY.replace('Empezar', 'Seguir');
   var STOP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Parar alarma';
 
+  /* --- Pantalla negra --- */
+  var isBlack = false, idleTimer = null, hintTimer = null, lastTap = 0;
+
+  function keepAwake() {
+    var want = running && !(isBlack && cfg.after === 'android');
+    if (!want) {
+      try { if (lock) lock.release(); } catch (e) {}
+      lock = null;
+      return;
+    }
+    if ((lock && !lock.released) || document.visibilityState !== 'visible') return;
+    try {
+      if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) {
+        lock = l;
+        if (!running || (isBlack && cfg.after === 'android')) keepAwake();
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function armIdle() {
+    clearTimeout(idleTimer);
+    if (running && !isBlack && cfg.dim) idleTimer = setTimeout(showBlack, cfg.dim * 1000);
+  }
+
+  function showBlack() {
+    if (!running || isBlack) return;
+    isBlack = true; lastTap = 0;
+    clearTimeout(idleTimer);
+    if (document.activeElement) document.activeElement.blur();
+    $('black').hidden = false;
+    $('black').focus();
+    flashHint();
+    keepAwake();
+  }
+
+  function hideBlack() {
+    if (!isBlack) return;
+    isBlack = false;
+    $('black').hidden = true;
+    keepAwake();
+    armIdle();
+  }
+
+  function flashHint() {
+    clearTimeout(hintTimer);
+    $('black-hint').hidden = false;
+    hintTimer = setTimeout(function () { $('black-hint').hidden = true; }, 2500);
+  }
+
   function render() {
     app.setAttribute('data-mode', mode);
     app.classList.toggle('ringing', ringing);
@@ -332,8 +405,11 @@
       if (document.activeElement !== inp) inp.value = cfg[k];
     });
     document.querySelectorAll('.seg button').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.getAttribute('data-alarm') === cfg.alarm ? 'true' : 'false');
+      var d = b.dataset;
+      var on = d.alarm ? d.alarm === cfg.alarm : (d.dim ? Number(d.dim) === cfg.dim : d.after === cfg.after);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    $('dim').hidden = !running;
     if (dotsEl.children.length !== cfg.cycles) {
       dotsEl.innerHTML = '';
       for (var i = 0; i < cfg.cycles; i++) dotsEl.appendChild(document.createElement('span'));
@@ -447,21 +523,22 @@
   function start() {
     if (running) return;
     ensureAudio();
-    try {
-      if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; }).catch(function () {});
-    } catch (e) {}
     msg = null;
     running = true;
     endAt = Date.now() + remaining * 1000;
     scheduleNativeAlarm(endAt, mode === 'work' ? 'Pomodoro completado.' : 'Descanso terminado.');
     timer = setInterval(tick, 250);
+    keepAwake();
+    armIdle();
     render();
   }
 
   function stop() {
     running = false;
     if (timer) { clearInterval(timer); timer = null; }
-    try { if (lock) { lock.release(); lock = null; } } catch (e) {}
+    clearTimeout(idleTimer);
+    hideBlack();
+    keepAwake();
   }
 
   function pause() {
@@ -522,7 +599,7 @@
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); });
     inp.addEventListener('change', function () { setSetting(inp.getAttribute('data-k'), inp.value); });
   });
-  document.querySelectorAll('.seg button').forEach(function (b) {
+  document.querySelectorAll('.seg button[data-alarm]').forEach(function (b) {
     b.addEventListener('click', function () {
       cfg.alarm = b.getAttribute('data-alarm');
       save();
@@ -532,9 +609,28 @@
     });
   });
   document.addEventListener('visibilitychange', function () {
-    if (running) tick();
+    if (running) { tick(); keepAwake(); }
     if (ringing && audio && audio.state === 'suspended') { try { audio.resume(); } catch (e) {} }
   });
+
+  $('dim').addEventListener('click', showBlack);
+  document.querySelectorAll('[data-dim], [data-after]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (b.dataset.dim) cfg.dim = Number(b.dataset.dim); else cfg.after = b.dataset.after;
+      save(); armIdle(); render();
+    });
+  });
+  $('black').addEventListener('click', function () {
+    var now = Date.now();
+    if (now - lastTap < 600) { hideBlack(); return; }
+    lastTap = now;
+    flashHint();
+  });
+  $('black').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); hideBlack(); }
+  });
+  ['pointerdown', 'keydown', 'input'].forEach(function (ev) { document.addEventListener(ev, armIdle); });
+  window.addEventListener('scroll', armIdle, { passive: true });
 
   render();
 })();
